@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>ERP Sales - Barcode Scanner</title>
+    <style>
+        video, canvas { width: 100%; max-width: 480px; }
+        #overlay { position: absolute; top: 0; left: 0; pointer-events: none; }
+        #container { position: relative; display: inline-block; }
+        #manual-section { margin-top: 1em; }
+        #product-info { margin-top: 1em; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <h2>Barcode Scanner</h2>
+    <div style="display: flex;">
+        <div id="container">
+            <video id="video" autoplay muted playsinline></video>
+            <canvas id="overlay"></canvas>
+        </div>
+        <div style="position: relative; background-color: #2222223c; width: 100%;" id="product-info">
+            <div class="totaldiv" style="position: absolute; bottom: 0px; display: flex;">
+                <p>Total: $<span id="totalprice">0.00</span></p>
+            </div>
+        </div>
+        
+    </div>
+    
+
+    <audio id="beep" src="beep.mp3" preload="auto"></audio>
+
+    <div id="manual-section">
+        <input type="text" id="manualInput" placeholder="Enter barcode manually">
+        <button onclick="fetchProduct(document.getElementById('manualInput').value)">Fetch</button>
+    </div>
+
+    
+
+    <script src="zxing.min.js"></script>
+    <script>
+        
+        const codeReader = new ZXing.BrowserMultiFormatReader();
+        const video = document.getElementById('video');
+        const overlay = document.getElementById('overlay');
+        const overlayCtx = overlay.getContext('2d');
+        const beep = document.getElementById('beep');
+        const productInfo = document.getElementById('product-info');
+        var totalPrice = 0;
+        let lastCode = null;
+        let scanCooldown = false;
+
+        function handleResult(result) {
+            const code = result.getText();
+            // alert(code);
+            if (code !== lastCode && !scanCooldown) {
+                lastCode = code;
+                scanCooldown = true;
+                beep.play();
+                drawFlash();
+                fetchProduct(code);
+                setTimeout(() => { scanCooldown = false }, 2000);
+            }
+
+            drawBox(result.getResultPoints());
+        }
+
+        function drawFlash() {
+            overlay.style.backgroundColor = 'rgba(0,255,0,0.3)';
+            setTimeout(() => overlay.style.backgroundColor = 'transparent', 100);
+        }
+
+        function drawBox(points) {
+            overlayCtx.clearRect(0, 0, overlay.width, overlay.height);
+            if (!points || points.length < 2) return;
+            overlayCtx.beginPath();
+            overlayCtx.moveTo(points[0].x, points[0].y);
+            for (let i = 1; i < points.length; i++) {
+                overlayCtx.lineTo(points[i].x, points[i].y);
+            }
+            overlayCtx.closePath();
+            overlayCtx.strokeStyle = "lime";
+            overlayCtx.lineWidth = 3;
+            overlayCtx.stroke();
+        }
+
+        function fetchProduct(barcode) {
+            fetch("get_product.php", {
+                method: "POST",
+                headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                body: "barcode=" + encodeURIComponent(barcode)
+            })
+            .then(res => res.json())
+            .then(data => {
+                if (data.success) {
+                    const p = data.product;
+                    // productInfo.innerHTML = `Product: <strong>${p.name}</strong><br>Price: $${p.price}`;
+                    const pline = document.createElement("p");
+                    pline.innerHTML = `Product: <strong>${p.name}</strong><br>Price: $${p.price}`;
+                    productInfo.appendChild(pline);
+                    totalPrice+=parseFloat(p.price);
+                    document.getElementById("totalprice").innerText = totalPrice;
+                } else {
+                    const pline = document.createElement("p");
+                    pline.innerHTML = `Product: <strong>Not Found</strong><br>Price: $0.00`;
+                    productInfo.appendChild(pline);
+                }
+                productInfo.height=productInfo.height+10;
+            });
+        }
+        
+
+        codeReader.decodeFromVideoDevice(null, video, (result, err) => {
+            if (result) {
+                handleResult(result);
+            }
+        });
+
+        // Resize overlay canvas with video
+        video.addEventListener('loadedmetadata', () => {
+            overlay.width = video.videoWidth;
+            overlay.height = video.videoHeight;
+        });
+        document.addEventListener("keyup", (ev)=>{
+            if(ev.key=="Delete"){
+                var lastItem = document.querySelector("#product-info>p:last-child");
+                productInfo.removeChild(lastItem);
+                lastCode=null;
+            }
+        });
+    </script>
+</body>
+</html>
